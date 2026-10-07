@@ -20,6 +20,7 @@ class _Cli(mixin_mod.CLITuiMixin):
         self.agent = object()
         self._attached_images = []
         self._last_ctrl_c_time = 0.0
+        self._ctrl_c_gate_time = 0.0
         self._should_exit = False
 
     # Voice / modal / overlay layers sit above the draft check and are covered elsewhere.
@@ -46,8 +47,18 @@ def test_draft_is_cleared_before_a_running_turn_is_interrupted(monkeypatch, hand
                           exit=lambda: setattr(cli, "_should_exit", True))
     event = SimpleNamespace(app=app)
 
+    if handler == "_tui_handle_ctrl_c":
+        # First press only arms the 1s double-press gate: a reflex press does nothing.
+        getattr(cli, handler)(event)
+        assert buffer.text == "half typed follow-up" and interrupts == []
+
     getattr(cli, handler)(event)
     assert buffer.text == "" and interrupts == [] and not cli._should_exit
+
+    if handler == "_tui_handle_ctrl_c":
+        # The gate resets on consumption, so the interrupt press needs its own arming press.
+        getattr(cli, handler)(event)
+        assert interrupts == [] and not cli._should_exit
 
     getattr(cli, handler)(event)
     assert interrupts == [cli.agent] and not cli._should_exit

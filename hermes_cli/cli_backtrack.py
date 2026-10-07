@@ -306,6 +306,10 @@ class CLIBacktrackMixin:
 
     def _tui_handle_ctrl_c(self, event):
         if self._backtrack_state:
+            # Same 1s gate as every other Ctrl+C site: a reflex press must not close the picker
+            # either. Consumed here, so super() never double-gates this branch.
+            if not self._ctrl_c_gate_passes():
+                return None
             self._close_backtrack_picker()
             return None
         return super()._tui_handle_ctrl_c(event)

@@ -926,11 +926,33 @@ class CLITuiMixin:
             self._should_exit = True
             event.app.exit()
 
-    def _tui_handle_ctrl_c(self, event):
-        """Ctrl+C priority: cancel voice recording → foreground UI/overlay prompt or the newest wait on the gateway
-        (stop_newest_wait) → clear a typed draft, even mid-run (a correction must never kill the turn) →
-        interrupt the running agent → force exit (second press within 2s) → when idle and empty, exit."""
+    def _ctrl_c_gate_passes(self) -> bool:
+        """The 1s double-press gate every Ctrl+C consumption site shares: True when this press may
+        act, False when it only armed the window. Resets on consumption so the next press starts a
+        fresh pair instead of chaining straight into the next action. ``getattr``: the gate is seeded
+        by ``_init_ui_state``/``_tui_init_run_state``, but a partially built instance (tests, an early
+        call) must not raise on the first press."""
         now = time.time()
+        if now - getattr(self, "_ctrl_c_gate_time", 0.0) < 1.0:
+            self._ctrl_c_gate_time = 0.0
+            return True
+        self._ctrl_c_gate_time = now
+        return False
+
+    def _tui_handle_ctrl_c(self, event):
+        """Ctrl+C priority: [double-press gate] → cancel voice recording → cancel foreground
+        UI/overlay prompt or the newest wait on the gateway (stop_newest_wait) →
+        clear a typed draft, even mid-run (a correction must never kill the turn) →
+        interrupt the running agent (first action press) → force exit (second action press
+        within 2s) → when idle and empty, exit.
+
+        Double-press gate: the first Ctrl+C does nothing at all; the chain below only runs on a
+        second press within 1s. The gate resets on consumption so a third rapid press starts a
+        fresh window instead of chaining straight into force-exit.
+        """
+        now = time.time()
+        if not self._ctrl_c_gate_passes():
+            return
         if self._tui_cancel_voice_recording(event):
             return
         if self._tui_cancel_foreground_ui(event, closers=(
@@ -1801,6 +1823,7 @@ class CLITuiMixin:
         self._last_turn_interrupted = False
         self._should_exit = False
         self._last_ctrl_c_time = 0  # double Ctrl+C force-exit tracking
+        self._ctrl_c_gate_time = 0.0  # first-press swallow gate (see _tui_handle_ctrl_c)
 
         # No PluginManager._cli_ref: plugins load in the gateway, not here (PLG-7).
 

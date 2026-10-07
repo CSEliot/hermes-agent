@@ -172,6 +172,9 @@ def test_enter_prefills_the_prompt_and_cuts_nothing(cli, owner):
 def test_ctrl_c_closes_browse_and_leaves_everything_as_it_was(cli):
     # Esc and q go through the real key processor in test_cli_backtrack_keys.py.
     assert cli._open_backtrack_picker()
+    # Gated like every other Ctrl+C site: the first press only arms the 1s double-press window.
+    cli._tui_handle_ctrl_c(_event())
+    assert cli._backtrack_state is not None
     cli._tui_handle_ctrl_c(_event())
     assert cli._backtrack_state is None and cli._backtrack_edit is None
     cli._prefill_input_buffer.assert_not_called()

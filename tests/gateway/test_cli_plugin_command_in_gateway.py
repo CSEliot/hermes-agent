@@ -502,7 +502,9 @@ def test_a_plugin_command_outliving_the_rpc_limit_prints_its_reply_and_ctrl_c_st
                 wait_until(lambda: (marks / 'started-stop').exists(), timeout=30, what='the handler to start')
                 app = SimpleNamespace(current_buffer=Buffer(), invalidate=lambda: None,
                                       exit=lambda: setattr(c, '_should_exit', True))
-                c._tui_handle_ctrl_c(SimpleNamespace(app=app))  # the classic TUI's Ctrl+C binding
+                # The classic TUI's Ctrl+C binding: the first press only arms the 1s gate.
+                c._tui_handle_ctrl_c(SimpleNamespace(app=app))
+                c._tui_handle_ctrl_c(SimpleNamespace(app=app))
                 stopped.join(60)
                 stop_out = capsys.readouterr().out
                 stop_alive, should_exit = stopped.is_alive(), c._should_exit

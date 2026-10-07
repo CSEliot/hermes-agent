@@ -51,10 +51,12 @@ def _slow_source(tmp_path):
 
 
 def _ctrl_c(c):
-    """The classic TUI's Ctrl+C binding, with an empty draft."""
+    """The classic TUI's Ctrl+C binding, with an empty draft (the first press only arms the
+    1s double-press gate, the second one acts)."""
     from prompt_toolkit.buffer import Buffer
     app = SimpleNamespace(current_buffer=Buffer(), invalidate=lambda: None,
                           exit=lambda: setattr(c, '_should_exit', True))
+    c._tui_handle_ctrl_c(SimpleNamespace(app=app))
     c._tui_handle_ctrl_c(SimpleNamespace(app=app))
 
 
