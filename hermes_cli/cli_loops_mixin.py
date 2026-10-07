@@ -104,21 +104,94 @@ class CLILoopsMixin:
         _cprint(f"  {_DIM}{t('cli.display.ui_redrawn')}{_RST}")
 
     def _cmd_clear(self, cmd_original: str):
-        from cli import ChatConsole, _build_compact_banner, _clear_output_history, _cprint, get_tool_definitions
-        from hermes_cli.banner import build_welcome_banner
-        if self._confirm_destructive_slash(
+        return self._clear_and_reset_screen(
             "clear",
             "This clears the screen and starts a new session.\n"
             "The current conversation history will be discarded.",
             cmd_original=cmd_original,
-        ) is None:
+        )
+
+    def _cmd_abandon(self, cmd_original: str):
+        """Clear the screen, start a new session, and PERMANENTLY DELETE the session being left
+        (SQLite history + on-disk transcripts, delegate sub-sessions and the earlier compression
+        chain cascaded). Like /clear but irreversible: it carries its own
+        ``abandon_slash_confirm`` gate, and note the shared ``now``/``--yes``/``-y`` inline-skip
+        bypasses that confirmation and deletes without a prompt — intended for scripted use,
+        not reflex typing."""
+        # Like /clear, but the session being left is permanently deleted (SQLite
+        # history + on-disk transcripts), not just discarded-if-empty on rotation.
+        return self._clear_and_reset_screen(
+            "abandon",
+            "This clears the screen and starts a new session.\n"
+            "The session you are leaving is PERMANENTLY DELETED — its\n"
+            "conversation history and transcripts, plus any delegate\n"
+            "sub-sessions and earlier compression segments. This cannot\n"
+            "be undone.",
+            cmd_original=cmd_original,
+            delete_left_session=True,
+        )
+
+    def _clear_and_reset_screen(self, command: str, detail: str, cmd_original: str,
+                                delete_left_session: bool = False):
+        from cli import (ChatConsole, _build_compact_banner, _clear_output_history, _cprint,
+                         get_tool_definitions)
+        from hermes_cli.banner import build_welcome_banner
+        if delete_left_session:
+            confirm = self._confirm_destructive_slash(
+                command, detail, cmd_original=cmd_original,
+                gate_key="abandon_slash_confirm",
+                title=f"⚠️  /{command} — PERMANENTLY DELETES this session",
+                always_msg="🔒 Future /abandon will delete without confirmation.")
+        else:
+            confirm = self._confirm_destructive_slash(command, detail, cmd_original=cmd_original)
+        if confirm is None:
             return True  # confirmation cancelled — command handled, keep REPL alive
+        # Capture the outgoing id before new_session() rotates it, so /abandon can hard-delete
+        # it afterward (new_session only discards-if-empty; abandon deletes regardless).
+        left_session_id = self.session_id
         self.new_session(silent=True)
+        # Deletion feedback is deferred: printing it here would be wiped by the screen
+        # clear below, so it's emitted after the fresh banner (mirrors the /fresh-start line).
+        delete_msg = None
+        if delete_left_session and left_session_id and left_session_id != self.session_id:
+            from cli import _DIM, _RST, get_hermes_home
+            if not self._session_db:
+                delete_msg = (f"  {_DIM}✗ Session database unavailable — session "
+                              f"{_escape(left_session_id)} was NOT deleted{_RST}")
+            else:
+                from hermes_cli.gateway_client import GatewayClientError
+                sid = _escape(left_session_id)
+                try:
+                    # self._session_db is the gateway session store (the gateway is the single
+                    # writer): delete_session is its `delete` mutation, which takes the whole
+                    # lineage (compression segments, delegate children) and refuses live work in the
+                    # same transaction, then scrubs the deleted ids' files in sessions_dir. False
+                    # means the row is already gone: new_session() above prunes an empty session.
+                    try:
+                        self._session_db.delete_session(
+                            left_session_id, sessions_dir=get_hermes_home() / "sessions")
+                        delete_msg = f"  {_DIM}✓ Abandoned session {sid} deleted{_RST}"
+                    except GatewayClientError as exc:
+                        if str(exc) == "session_busy":
+                            delete_msg = (f"  {_DIM}✗ Session {sid} still active "
+                                          f"(turn lease / background work) — kept, NOT deleted{_RST}")
+                        elif str(exc) == "unknown_execution":
+                            delete_msg = (f"  {_DIM}✗ Session {sid} has a turn lost across a gateway restart"
+                                          f" — kept, NOT deleted. Acknowledge it with: hermes sessions discard "
+                                          f"{sid}, then delete it with: hermes sessions delete {sid}{_RST}")
+                        else:
+                            raise
+                except Exception:
+                    from cli import logger
+                    logger.warning("Could not delete abandoned session %s", left_session_id, exc_info=True)
+                    delete_msg = f"  {_DIM}✗ Failed to delete session {sid} (see logs){_RST}"
         _clear_output_history()
         if not self._app:
             self.console.clear()
             self.show_banner()
             print(_fresh_start())
+            if delete_msg:
+                _cprint(delete_msg)
             self._print_random_tip()
             return
         # Inside the TUI, Rich's console.clear() and self.console both go through
@@ -143,6 +216,8 @@ class CLILoopsMixin:
                                          disabled_toolsets=self.disabled_toolsets, quiet_mode=True)
             build_welcome_banner(tools=tools, **plan.banner_kw)
         _cprint(_fresh_start())
+        if delete_msg:
+            _cprint(delete_msg)
         self._print_random_tip()
 
     def _cmd_title(self, cmd_original: str):
