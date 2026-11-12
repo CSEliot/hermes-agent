@@ -516,6 +516,8 @@ class SessionQuery:
     local_created_sources: Optional[tuple[str, ...]] = None
     #: Only rows in this workspace (``hermes -c``'s rule): the git repo root equals it, or a row without one has its cwd at or under it.
     workspace_key: Optional[str] = None
+    #: Drop empty launch stubs (no messages and no durable admission) in SQL before the window.
+    skip_launch_stubs: bool = False
 
 
 @dataclass(frozen=True, slots=True)

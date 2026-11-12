@@ -1295,13 +1295,16 @@ def list_sessions_rich(
     include_pinned: bool = False, session_key: str | None = None, include_hidden: bool = False,
     include_subagents: bool = False, local_created_sources: Sequence[str] | None = None,
     workspace_key: str | None = None,
+    skip_launch_stubs: bool = False,
 ) -> list[dict[str, Any]]:
     """List sessions with preview and ``last_active`` in one query. ``order_by_last_active`` sorts
     by the chain TIP via a recursive CTE (the only path honouring ``id_query`` / ``search_query``);
     ``include_pinned`` back-fills pins the page missed, still obeying the other
     filters except archived: a pin is an explicit keep, so a pinned row stamped
     archived must still return. ``local_created_sources`` restricts ``source='local'``
-    rows to those surfaces before LIMIT/OFFSET. ``workspace_key``: the ``hermes -c`` folder rule."""
+    rows to those surfaces before LIMIT/OFFSET. ``workspace_key``: the ``hermes -c`` folder rule.
+    ``skip_launch_stubs`` drops rows with no messages and no durable admission
+    (``launch_stub_filter_sql``, the ``hermes -c`` rule), in SQL before LIMIT/OFFSET."""
     holder.flush_for_read()  # rows carry token/cost totals
     where_clauses, params = _session_filter_where(
         exclude_children=not include_children, source=source, sources=sources, session_key=session_key,
@@ -1315,6 +1318,10 @@ def list_sessions_rich(
     # it back (#90946).
     if not include_hidden and not archived_only:
         where_clauses.append("s.hidden = 0")
+    if skip_launch_stubs:
+        # The CLI's own stub rule (``hermes -c``): a durable admission counts as a first prompt
+        # even when no transcript row landed yet, so a handoff-admitted session stays listable.
+        where_clauses.append(launch_stub_filter_sql(holder))
     heads = {}
     from persistence.sqlite.conversation._store.local import exclude_superseded_segments
     if not include_children:

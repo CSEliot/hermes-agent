@@ -344,6 +344,11 @@ class SessionListingMixin:
             ]
 
         rows = admitted(query)
+        if query.skip_launch_stubs:
+            # A launch stub has neither messages nor an admission (see search_sessions).
+            admissions = authority_state(self._backend, scope).snapshot["admissions"].values()
+            admitted_ids = {row.get("target_session_id") for row in admissions}
+            rows = [row for row in rows if self._counter(scope, row["session_id"]) > 0 or row["session_id"] in admitted_ids]
         if query.order is SessionOrder.LAST_ACTIVE:
             rows = [row for row in rows if self._chain_matches(table, row, query)]
             rows.sort(key=lambda row: (*recency_key(self._effective_last_active(scope, table, row)), row["started_at"], row["session_id"]), reverse=True)
