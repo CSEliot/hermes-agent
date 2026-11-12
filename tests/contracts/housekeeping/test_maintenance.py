@@ -242,13 +242,13 @@ def test_ghost_prune_deletes_only_true_ghosts(backend, scope_a):
         _ghost("gh-young", started_at=now - GHOST_SESSION_MIN_AGE.total_seconds() + _HOUR),
     )
     assert store_a.sessions.set_title(SessionId("gh-titled"), "kept")
-    # CONTRACT: only ended, untitled, message-less tui rows past the age floor are deleted, and their ids are returned.
-    assert store_a.maintenance.prune_empty_ghost_sessions(media_root=MEDIA_ROOT) == (SessionId("gh-ghost"),)
-    assert store_a.sessions.get(SessionId("gh-ghost")) is None
+    # CONTRACT: only ended, untitled, message-less rows of the rotation sources (tui, cli) past the age floor are deleted, and their ids are returned.
+    assert set(store_a.maintenance.prune_empty_ghost_sessions(media_root=MEDIA_ROOT)) == {SessionId("gh-ghost"), SessionId("gh-cli")}
+    assert store_a.sessions.get(SessionId("gh-ghost")) is None and store_a.sessions.get(SessionId("gh-cli")) is None
     # CONTRACT: a pruned id is retired like a deleted one.
     with pytest.raises(RetiredSessionError):
         store_a.sessions.create(NewSession(SessionId("gh-ghost"), "tui"))
-    for sid in ("gh-titled", "gh-cli", "gh-with-msgs", "gh-open", "gh-young"):
+    for sid in ("gh-titled", "gh-with-msgs", "gh-open", "gh-young"):
         assert store_a.sessions.get(SessionId(sid)) is not None, sid
     # CONTRACT: a second run finds nothing.
     assert store_a.maintenance.prune_empty_ghost_sessions(media_root=MEDIA_ROOT) == ()

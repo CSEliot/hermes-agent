@@ -18,6 +18,7 @@ __all__ = [
     "AUTO_PRUNE_STALE_OPEN_SOURCES",
     "GHOST_SESSION_MIN_AGE",
     "GHOST_SESSION_SOURCE",
+    "GHOST_SESSION_SOURCES",
     "IMPORT_MAX_MESSAGES_PER_SESSION",
     "IMPORT_MAX_SESSIONS",
     "IMPORT_MAX_SESSION_BYTES",
@@ -45,8 +46,14 @@ __all__ = [
 #: ``end_reason`` stamped on rows the orphan sweep ends.
 ORPHAN_REAP_END_REASON = "startup_orphan_reap"
 
-#: The ghost prune's source: lazy TUI creation leaves untitled empty rows.
+#: The ghost prune's original source: lazy TUI creation leaves untitled empty rows.
 GHOST_SESSION_SOURCE = "tui"
+
+#: The sources the ghost prune sweeps: the rotation surfaces whose ``/clear``, ``/abandon`` or
+#: pre-first-turn launch strands an ended, untitled, message-less row. ``cli`` is safe to sweep
+#: only because the prune requires ``ended_at``: a live CLI process owns an OPEN empty row
+#: between turns (an eager ``/new``, a provisioned session), never an ended one.
+GHOST_SESSION_SOURCES: tuple[str, ...] = ("tui", "cli")
 
 #: A ghost row must have started at least this long ago.
 GHOST_SESSION_MIN_AGE = timedelta(hours=24)
@@ -325,7 +332,7 @@ class SessionMaintenance(Protocol):
         ...
 
     def prune_empty_ghost_sessions(self, *, media_root: str) -> tuple[SessionId, ...]:
-        """Delete every ended, untitled ``GHOST_SESSION_SOURCE`` row that started more than ``GHOST_SESSION_MIN_AGE`` ago and holds no message row, skipping rows whose ledger holds work, in one write; return the deleted ids. ``media_root`` as for ``SessionRepository.delete``."""
+        """Delete every ended, untitled ``GHOST_SESSION_SOURCES`` row that started more than ``GHOST_SESSION_MIN_AGE`` ago and holds no message row, skipping rows whose ledger holds work, in one write; return the deleted ids. ``media_root`` as for ``SessionRepository.delete``."""
         ...
 
     def prune_stale_open_empty_sessions(self, *, media_root: str) -> tuple[SessionId, ...]:

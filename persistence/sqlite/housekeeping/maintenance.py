@@ -276,7 +276,7 @@ class SQLiteSessionMaintenance(SessionPortability):
         def _do(conn):
             ids = [r[0] for r in conn.execute("""
                 SELECT id FROM sessions
-                WHERE source = 'tui'
+                WHERE source IN ('tui', 'cli')
                   AND title IS NULL
                   AND ended_at IS NOT NULL
                   AND started_at < ?

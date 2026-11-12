@@ -4150,14 +4150,23 @@ def _housekeeping_state_db_maintenance(launch: Optional[tuple[Path, Path]] = Non
     dir (:func:`_launch_sessions_dir`) so its override still governs its own profile."""
     from hermes_cli.config import load_config as _load_full_config
     _sess_cfg = (_load_full_config().get("sessions") or {})
-    if not (_sess_cfg.get("auto_archive", False) or _sess_cfg.get("auto_prune", False)):
-        return
     from gateway.session_ingress_media import native_inputs_root
     from persistence_assembly import open_persistence, open_store_admin, profile_scope
-    from session_retention import run_auto_archive, run_auto_prune_and_vacuum
+    from session_retention import after_sessions_removed, run_auto_archive, run_auto_prune_and_vacuum
     scope = profile_scope()
     store = open_persistence(scope, eager=True)
     try:
+        # Rotation ghosts — the empty row a /clear, /abandon or pre-first-turn launch leaves on a
+        # CLI/TUI surface — are not a retention decision, so they are swept whatever
+        # sessions.auto_prune says: the prune's own 24h age gate is what keeps it safe. Nothing
+        # else ever deletes a row with no messages, so without this an install with auto_prune off
+        # collects one per rotation forever.
+        ghosts = store.maintenance.prune_empty_ghost_sessions(media_root=str(native_inputs_root()))
+        if ghosts:
+            after_sessions_removed(store, scope.profile_dir, ghosts, reason="prune",
+                                    sessions_dir=_profile_sessions_dir(launch))
+        if not (_sess_cfg.get("auto_archive", False) or _sess_cfg.get("auto_prune", False)):
+            return
         if _sess_cfg.get("auto_archive", False):
             run_auto_archive(
                 store, idle_days=float(_sess_cfg.get("auto_archive_days", 3)),

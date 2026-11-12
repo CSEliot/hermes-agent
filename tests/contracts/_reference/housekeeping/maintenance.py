@@ -23,6 +23,7 @@ from persistence.conversation.sessions import CANONICAL_BOT_CHAT_TITLE, END_REAS
 from persistence.housekeeping.maintenance import (
     GHOST_SESSION_MIN_AGE,
     GHOST_SESSION_SOURCE,
+    GHOST_SESSION_SOURCES,
     IMPORT_MAX_SESSIONS,
     ORPHAN_REAP_END_REASON,
     STALE_OPEN_EMPTY_MIN_AGE,
@@ -390,7 +391,7 @@ class InMemoryMaintenance:
         with authority_state(self._backend, self._scope).transaction() as staged:
             ghosts = [
                 sid for sid, row in staged.scope.get("sessions", {}).items()
-                if row["source"] == GHOST_SESSION_SOURCE and row["title"] is None and row["ended_at"] is not None and row["started_at"] < cutoff
+                if row["source"] in GHOST_SESSION_SOURCES and row["title"] is None and row["ended_at"] is not None and row["started_at"] < cutoff
                 and not (sid in transcripts and transcripts[sid].rows)
                 and sessions._ledger_idle(staged.authority, sid)
             ]
